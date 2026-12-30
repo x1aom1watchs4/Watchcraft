@@ -5,16 +5,23 @@
   <text class="wide green" onclick="play">ИГРАТЬ</text><text class="wide" onclick="qualityToggle">Графика: {{qualityName}}</text><text class="wide" onclick="newConfirm">Новый мир</text><text class="tiny">{{menuStatus}}</text>
  </div>
  <div class="game" elif="{{screen === 'game'}}">
-  <text class="fps">FPS {{fps}} · {{qualityName}}</text><text class="stats">HP {{hp}}/10 | FOOD {{food}}/10 | {{day}}</text>
-  <div class="view" ontouchstart="lookStart" ontouchmove="lookMove" ontouchend="lookEnd" ontouchcancel="lookEnd">
-   <div class="pixel" for="{{(i,r) in pixels}}" style="left:{{r.x}}px;top:{{r.y}}px;width:{{r.w}}px;height:{{r.h}}px;background-color:{{r.c}};"></div>
-   <div class="crossh"></div><div class="crossv"></div><text class="target">{{targetName}}</text>
+  <div class="view">
+   <div class="scene" ontouchstart="lookStart" ontouchmove="lookMove" ontouchend="lookEnd" ontouchcancel="lookEnd">
+    <div class="pixel" for="{{(i,r) in pixels}}" style="left:{{r.x}}px;top:{{r.y}}px;width:{{r.w}}px;height:{{r.h}}px;background-color:{{r.c}};"></div>
+   </div>
+   <div class="crossh"></div><div class="crossv"></div>
+   <text class="fps">FPS {{fps}} · {{qualityName}}</text>
+   <text class="stats">HP {{hp}}/10 | FOOD {{food}}/10</text>
+   <text class="target">{{targetName}}</text>
+   <text class="overlay up" ontouchstart="forward" ontouchend="stopMove" ontouchcancel="stopMove">↑</text>
+   <text class="overlay left" ontouchstart="left" ontouchend="stopMove" ontouchcancel="stopMove">‹</text>
+   <text class="overlay down" ontouchstart="backward" ontouchend="stopMove" ontouchcancel="stopMove">↓</text>
+   <text class="overlay right" ontouchstart="right" ontouchend="stopMove" ontouchcancel="stopMove">›</text>
+   <text class="overlay mine2" onclick="mine">−</text><text class="overlay place2" onclick="place">+</text>
+   <text class="overlay jump2" onclick="jump">J</text>
+   <text class="overlay bag" onclick="inventory">Вещи</text><text class="overlay pause2" onclick="pause">II</text>
+   <text class="notice">{{notice || selectedName}}</text>
   </div>
-  <text class="notice">{{notice || selectedName}}</text>
-  <div class="movebar">
-   <text class="ctl" ontouchstart="left" ontouchend="stopMove" ontouchcancel="stopMove">‹</text><text class="ctl" ontouchstart="forward" ontouchend="stopMove" ontouchcancel="stopMove">↑</text><text class="ctl" ontouchstart="backward" ontouchend="stopMove" ontouchcancel="stopMove">↓</text><text class="ctl" ontouchstart="right" ontouchend="stopMove" ontouchcancel="stopMove">›</text><text class="ctl" onclick="jump">J</text>
-  </div>
-  <div class="actions"><text class="act mine" onclick="mine">Добыть</text><text class="act place" onclick="place">Блок</text><text class="act" onclick="inventory">Вещи</text><text class="act" onclick="pause">II</text></div>
  </div>
  <div class="menu" elif="{{screen === 'inventory'}}">
   <text class="section">ИНВЕНТАРЬ</text><text class="tiny">{{notice || 'Выбери блок для строительства'}}</text>
@@ -35,10 +42,10 @@ import storage from '@system.storage'
 import {World,NAMES} from '../../common/engine'
 let world=null,timer=null,last=0,frames=0,epoch=0,moveF=0,moveS=0,touch=null,visible=true,lastSave=0,lastPaint=0,dirty=true,saveReady=false
 export default {
- private:{screen:'menu',quality:0,qualityName:'LOW',pixels:[],fps:0,hp:10,food:10,day:'DAY',notice:'',selectedName:'',targetName:'',inventoryRows:[],menuStatus:'Загрузка мира…'},
+ private:{screen:'menu',quality:1,qualityName:'MID',pixels:[],fps:0,hp:10,food:10,day:'DAY',notice:'',selectedName:'',targetName:'',inventoryRows:[],menuStatus:'Загрузка мира…'},
  onInit(){
   storage.get({key:'watchcraft-save-v1',success:(v)=>{try{world=World.load(v?JSON.parse(v):null)}catch(e){world=new World()}saveReady=true;this.menuStatus='Мир готов'},fail:()=>{world=new World();saveReady=true;this.menuStatus='Мир готов'}})
-  storage.get({key:'watchcraft-quality',success:(v)=>{if(v==='1'){this.quality=1;this.qualityName='MID'}}})
+  storage.get({key:'watchcraft-quality',success:(v)=>{if(v==='0'){this.quality=0;this.qualityName='LOW'}}})
  },
  onShow(){visible=true;if(this.screen==='game')this.start()},
  onHide(){visible=false;this.stop();this.save()},
@@ -49,11 +56,11 @@ export default {
  newWorld(){if(!saveReady)return;world=new World(Math.floor(Date.now()%1000000));this.save();this.resume()},
  qualityToggle(){this.quality=this.quality?0:1;this.qualityName=this.quality?'MID':'LOW';storage.set({key:'watchcraft-quality',value:String(this.quality)});dirty=true},
  resume(){if(!world)return;this.screen='game';this.notice='';this.updateHud();dirty=true;this.start()},
- start(){if(timer||!visible||!world)return;last=Date.now();lastPaint=0;epoch=last;frames=0;this.fps=0;timer=setInterval(()=>this.frame(),83)},
+ start(){if(timer||!visible||!world)return;last=Date.now();lastPaint=0;epoch=last;frames=0;this.fps=0;timer=setInterval(()=>this.frame(),50)},
  stop(){if(timer){clearInterval(timer);timer=null}moveF=0;moveS=0;touch=null},
  frame(){if(!world||!visible||this.screen!=='game')return;let now=Date.now(),dt=Math.min(.16,(now-last)/1000);last=now;
   let y=world.y;if(moveF||moveS){world.move(moveF,moveS,dt);dirty=true}world.tick(dt);if(Math.abs(world.y-y)>.004)dirty=true;
-  if(dirty||now-lastPaint>800){let begun=Date.now();this.pixels=world.render(this.quality);lastPaint=now;frames++;dirty=false;this.updateHud();if(this.quality&&Date.now()-begun>100){this.quality=0;this.qualityName='LOW';dirty=true}}
+  if(dirty||now-lastPaint>50){let begun=Date.now();this.pixels=world.render(this.quality);lastPaint=now;frames++;dirty=false;this.updateHud();if(this.quality&&Date.now()-begun>40){this.quality=0;this.qualityName='LOW';dirty=true}}
   if(now-epoch>=1000){this.fps=Math.round(frames*1000/(now-epoch));frames=0;epoch=now}if(now-lastSave>20000){lastSave=now;this.save()}
  },
  updateHud(){this.hp=world.hp;this.food=world.food;this.day=Math.cos(world.time/240*2*Math.PI)>-.25?'DAY':'NIGHT';this.selectedName=NAMES[world.selected]+' ×'+world.inv[world.selected];let h=world.target();this.targetName=h?NAMES[h.b]:''},
@@ -103,4 +110,17 @@ text { font-family: ru; color: #f0f3ea; text-align: center; }
 .pair { flex-direction:row; height:46px; }
 .half { width:125px; height:42px; background-color:#344536; font-size:20px; border-radius:8px; margin:0 4px; }
 .recipe { width:310px; height:47px; font-size:18px; border-radius:8px; background-color:#344536; margin:3px; }
+ .game { width:466px; height:466px; }
+.view { width:466px; height:466px; border-radius:233px; }
+.scene { position:absolute; left:0px; top:0px; width:466px; height:466px; }
+.fps { position:absolute; left:145px; top:22px; width:176px; height:25px; margin-top:0px; background-color:#26382d; border-radius:8px; }
+.stats { position:absolute; left:125px; top:50px; width:216px; height:24px; background-color:#26382d; border-radius:8px; }
+.crossh { left:224px; top:232px; }
+.crossv { left:232px; top:224px; }
+.target { left:153px; top:197px; }
+.overlay { position:absolute; width:52px; height:48px; border-radius:15px; background-color:rgba(22,34,29,0.72); color:#ffffff; font-size:28px; }
+.up { left:78px; top:264px; } .left { left:24px; top:314px; } .down { left:78px; top:314px; } .right { left:132px; top:314px; }
+.mine2 { left:330px; top:258px; background-color:rgba(108,65,35,0.85); } .place2 { left:386px; top:258px; background-color:rgba(50,110,45,0.85); }
+.jump2 { left:330px; top:312px; } .bag { left:181px; top:374px; width:104px; font-size:19px; } .pause2 { left:347px; top:86px; }
+.notice { position:absolute; left:123px; top:425px; width:220px; background-color:#26382d; border-radius:8px; }
 </style>
