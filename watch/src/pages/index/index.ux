@@ -13,7 +13,7 @@
    </div>
    <div class="crossh"></div><div class="crossv"></div>
    <text class="fps">{{fpsLabel}} · {{qualityName}}</text>
-   <text class="stats">HP {{hp}}/10 | FOOD {{food}}/10</text>
+   <text class="stats">HP {{hp}}/10 | FOOD {{food}}/10</text><text class="perf">{{perfLabel}}</text>
    <text class="target">{{targetName}}</text>
    <text class="overlay up" ontouchstart="forward" ontouchend="stopMove" ontouchcancel="stopMove">↑</text>
    <text class="overlay left" ontouchstart="left" ontouchend="stopMove" ontouchcancel="stopMove">‹</text>
@@ -44,10 +44,10 @@ import storage from '@system.storage'
 import {World,NAMES} from '../../common/engine'
 import {raster,imageUri,rectangles} from '../../common/renderer'
 import {tiles} from '../../common/tiles'
-let world=null,timer=null,last=0,frames=0,epoch=0,moveF=0,moveS=0,touch=null,visible=true,lastSave=0,lastPaint=0,dirty=true,saveReady=false,detail=48,lastHud=0,deadline=0,pending=0,slow=0,fast=0,mode='tile',activeUntil=0,preferred='tile',renderCost=0,avgGap=33
+let world=null,timer=null,last=0,frames=0,epoch=0,moveF=0,moveS=0,touch=null,visible=true,lastSave=0,lastPaint=0,dirty=true,saveReady=false,detail=48,lastHud=0,deadline=0,pending=0,slow=0,fast=0,mode='tile',activeUntil=0,preferred='tile',renderCost=0,avgGap=33,rayBudget=480,uiCost=0,rayCount=0,slowFrames=0,lastActiveFps=0
 const LEVELS=[16,24,32,40,48,56,64],SAFE=[8,10,12,16,20,24]
 export default {
- private:{screen:'menu',quality:1,qualityName:'MID',renderSize:48,pixels:[],fps:0,fpsLabel:'FPS —',bitmap:false,tileMode:true,layers:[],skyColor:'#87b9db',renderName:'TTF',frameUri:'',hp:10,food:10,day:'DAY',notice:'',selectedName:'',targetName:'',inventoryRows:[],menuStatus:'Загрузка мира…'},
+ private:{screen:'menu',quality:1,qualityName:'MID',renderSize:48,pixels:[],fps:0,fpsLabel:'FPS —',bitmap:false,tileMode:true,layers:[],skyColor:'#87b9db',renderName:'TTF',frameUri:'',perfLabel:'',hp:10,food:10,day:'DAY',notice:'',selectedName:'',targetName:'',inventoryRows:[],menuStatus:'Загрузка мира…'},
  onInit(){
   storage.get({key:'watchcraft-save-v1',success:(v)=>{try{world=World.load(v?JSON.parse(v):null)}catch(e){world=new World()}saveReady=true;this.menuStatus='Мир готов'},fail:()=>{world=new World();saveReady=true;this.menuStatus='Мир готов'}})
   storage.get({key:'watchcraft-render-v2',success:(v)=>{if(v==='tile'||v==='bitmap'||v==='safe'){preferred=v;this.renderName=v==='tile'?'TTF':v==='bitmap'?'PNG':'SAFE'}}});
@@ -65,8 +65,8 @@ export default {
  resume(){if(!world)return;this.screen='game';this.notice='';this.updateHud();dirty=true;this.start()},
  start(){
   if(timer||!visible||!world)return;
-  mode=preferred;this.bitmap=mode==='bitmap';this.tileMode=mode==='tile';this.frameUri='';this.layers=[];pending=0;avgGap=33;renderCost=0;
-  detail=mode==='safe'?(this.quality?16:12):(this.quality?56:32);
+  mode=preferred;this.bitmap=mode==='bitmap';this.tileMode=mode==='tile';this.frameUri='';this.layers=[];pending=0;avgGap=33;renderCost=0;rayBudget=480;uiCost=0;rayCount=0;slowFrames=0;lastActiveFps=0;
+  detail=mode==='safe'?(this.quality?16:12):(this.quality?48:32);
   last=Date.now();deadline=last;lastPaint=0;lastHud=0;epoch=last;frames=0;slow=0;fast=0;activeUntil=last+1000;this.fps=0;this.fpsLabel='FPS —';dirty=true;
   const step=()=>{
    if(!visible||!world||this.screen!=='game'){timer=null;return}
@@ -87,10 +87,10 @@ export default {
  },
  adapt(ms,over){
   let levels=mode==='safe'?SAFE:LEVELS,cap=mode==='safe'?(this.quality?24:12):(this.quality?(mode==='tile'?64:56):32);
-  if(over||ms>36){slow++;fast=0}else if(ms<17){fast++;slow=Math.max(0,slow-1)}else{fast=0;slow=Math.max(0,slow-1)}
+  if(over||ms>36){slow++;fast=0}else if(ms<27){fast++;slow=Math.max(0,slow-1)}else{fast=0;slow=Math.max(0,slow-1)}
   let i=levels.indexOf(detail);
-  if(over||slow>=3){if(i>0){detail=levels[i-1];dirty=true}slow=0;fast=0}
-  else if(fast>=90){if(i>=0&&i<levels.length-1&&detail<cap){detail=levels[i+1];dirty=true}fast=0}
+  if(over||slow>=3){if(mode!=='safe'&&rayBudget>240){rayBudget=Math.max(240,rayBudget-80);dirty=true}else if(i>0){detail=levels[i-1];dirty=true}slow=0;fast=0}
+  else if(fast>=90){if(mode!=='safe'&&rayBudget<800){rayBudget=Math.min(800,rayBudget+80);dirty=true}else if(i>=0&&i<levels.length-1&&detail<cap){detail=levels[i+1];dirty=true}fast=0}
  },
  frame(){
   let now=Date.now(),rawGap=now-last,gap=Math.min(180,rawGap);last=now;avgGap=avgGap*.85+rawGap*.15;
@@ -103,13 +103,14 @@ export default {
   if(!pending&&(dirty||now-lastPaint>1000)){
    const begin=Date.now();
    if(mode==='tile'){
-    const data=tiles(raster(world,detail,true),world.time);
+    const frame=raster(world,detail,true,rayBudget);rayCount=frame.rays;renderCost=Date.now()-begin;
+    const data=tiles(frame,world.time),uiStart=Date.now();
     if(this.layers.length!==data.layers.length)this.layers=data.layers;
     else for(let i=0;i<data.layers.length;i++){const src=data.layers[i],dst=this.layers[i];for(let k of ['s','x','y','w','h','f','c'])if(dst[k]!==src[k])dst[k]=src[k]}
     if(this.skyColor!==data.sky)this.skyColor=data.sky;
-    renderCost=Date.now()-begin;frames++;dirty=false;lastPaint=now;this.adapt(Math.max(renderCost,active?avgGap:0),false);
+    uiCost=Date.now()-uiStart;frames++;dirty=false;lastPaint=now;this.adapt(Math.max(Date.now()-begin,active?avgGap:0),false);
    }else if(mode==='bitmap'){
-    const uri=imageUri(raster(world,detail,true));
+    const frame=raster(world,detail,true,rayBudget);rayCount=frame.rays;renderCost=Date.now()-begin;const uri=imageUri(frame);
     if(uri!==this.frameUri){pending=Date.now();this.frameUri=uri;this.adapt(pending-begin,false)}
     dirty=false;lastPaint=now;
    }else{
@@ -125,7 +126,7 @@ export default {
    this.renderSize=detail;this.qualityName=(mode==='tile'?'TTF':mode==='bitmap'?'PNG':'SAFE')+' '+detail;
   }
   if(now-lastHud>=150){lastHud=now;this.updateHud()}
-  if(now-epoch>=1000){this.fps=Math.round(frames*1000/(now-epoch));this.fpsLabel=active?'FPS '+this.fps:'FPS —';frames=0;epoch=now}
+  if(now-epoch>=1000){this.fps=Math.round(frames*1000/(now-epoch));if(active){lastActiveFps=this.fps;this.fpsLabel='FPS '+this.fps}else this.fpsLabel='FPS —';this.perfLabel=rayCount+'R · '+renderCost+'ms · '+Math.round(avgGap)+'ms';frames=0;epoch=now}
   if(now-lastSave>20000){lastSave=now;this.save()}
  },
  updateHud(){this.hp=world.hp;this.food=world.food;this.day=Math.cos(world.time/240*2*Math.PI)>-.25?'DAY':'NIGHT';this.selectedName=NAMES[world.selected]+' ×'+world.inv[world.selected];let h=world.target();this.targetName=h?NAMES[h.b]:''},
@@ -193,4 +194,5 @@ text { font-family: ru; color: #f0f3ea; text-align: center; }
 .tileview { position:absolute; left:0px; top:0px; width:466px; height:466px; }
 .tilelayer { position:absolute; font-family:tiles; font-weight:normal; text-align:left; lines:-1; text-overflow:clip; }
 .menu .wide { height:43px; margin:3px; }
+.perf { position:absolute; left:115px; top:76px; width:236px; height:18px; font-size:12px; color:#ffffff; }
 </style>

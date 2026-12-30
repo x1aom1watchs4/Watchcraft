@@ -3,6 +3,7 @@ const SIZE=64, CAP=SIZE*SIZE;
 const pixels=new Uint8Array(CAP), faces=new Int32Array(CAP);
 const palette=new Uint8Array(256*3), colors=new Array(256);
 const xs=new Float32Array(SIZE),zs=new Float32Array(SIZE);
+const coarse=new Int32Array(CAP),hits=new Int32Array(CAP),rowX=new Float32Array(SIZE),rowY=new Float32Array(SIZE),rowZ=new Float32Array(SIZE);
 const BASE=[0,0x679b40,0x856044,0x85898a,0x80552e,0x41733b,0xbc9258,0x9a6b3a,0x9cc9ce];
 let lightKey=-1;
 function shade(id,base,k){
@@ -39,25 +40,61 @@ function trace(cells,ox,oy,oz,dx,dy,dz,max){
  }
  return 0
 }
-function raster(world,n,outline){
+function raster(world,n,outline,budget){
  n=Math.max(8,Math.min(SIZE,n|0));
  makePalette(world.time);
  const a=world.yaw,p=world.pitch,sa=Math.sin(a),ca=Math.cos(a),sp=Math.sin(p),cp=Math.cos(p);
  const ox=world.x,oy=world.y+1.48,oz=world.z,max=n>=36?13:n>=24?10:7;
  for(let x=0;x<n;x++){const s=(2*(x+.5)/n-1)*.70;xs[x]=sa*cp+ca*s;zs[x]=ca*cp-sa*s}
- let i=0;
+ // Coarse first, then refine only areas where neighboring rays hit different faces.
+ // Full mode remains available for diagnostics and reference tests.
+ const step=budget&&n>=24?4:1,cn=Math.ceil(n/step);
+ let count=0;
  for(let y=0;y<n;y++){
-  const s=(1-2*(y+.5)/n)*.70,dx=-sa*sp*s,dz=-ca*sp*s,dy=sp+cp*s;
-  for(let x=0;x<n;x++,i++){
-   const h=trace(world.cells,ox,oy,oz,xs[x]+dx,dy,zs[x]+dz,max);
-   pixels[i]=h?h&255:y<n/2?0:1;faces[i]=h>>>8;
+  const s=(1-2*(y+.5)/n)*.70;
+  rowX[y]=-sa*sp*s;rowZ[y]=-ca*sp*s;rowY[y]=sp+cp*s;
+ }
+ for(let cy=0;cy<cn;cy++)for(let cx=0;cx<cn;cx++){
+  const x=Math.min(n-1,cx*step+(step>>1)),y=Math.min(n-1,cy*step+(step>>1));
+  coarse[cy*cn+cx]=trace(world.cells,ox,oy,oz,xs[x]+rowX[y],rowY[y],zs[x]+rowZ[y],max);
+  count++;
+ }
+ for(let cy=0;cy<cn;cy++)for(let cx=0;cx<cn;cx++){
+  const k=cy*cn+cx,h=coarse[k],x0=cx*step,y0=cy*step;
+  const x1=Math.min(n,x0+step),y1=Math.min(n,y0+step);
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)hits[y*n+x]=h;
+ }
+ if(step>1){
+  const limit=Math.max(count,Math.min(n*n,budget|0)),mid=cn>>1;
+  // Process from the crosshair outward; ensure close construction targets
+  // are refined before peripheral scenery when the budget is exhausted.
+  for(let ring=0;ring<cn&&count<limit;ring++){
+   const ya=Math.max(0,mid-ring),yb=Math.min(cn-1,mid+ring);
+   for(let cy=ya;cy<=yb&&count<limit;cy++){
+    const xa=Math.max(0,mid-ring),xb=Math.min(cn-1,mid+ring);
+    for(let cx=xa;cx<=xb&&count<limit;cx++){
+     if(Math.max(Math.abs(cx-mid),Math.abs(cy-mid))!==ring)continue;
+     const k=cy*cn+cx,h=coarse[k],face=h>>>8;
+     const edge=ring<=1||(cx>0&&coarse[k-1]>>>8!==face)||(cx+1<cn&&coarse[k+1]>>>8!==face)||(cy>0&&coarse[k-cn]>>>8!==face)||(cy+1<cn&&coarse[k+cn]>>>8!==face);
+     if(!edge)continue;
+     const x0=cx*step,y0=cy*step,x1=Math.min(n,x0+step),y1=Math.min(n,y0+step);
+     // Refine a whole tile or leave it coarse, avoiding partially torn tiles.
+     if(count+(x1-x0)*(y1-y0)>limit)continue;
+     for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+      hits[y*n+x]=trace(world.cells,ox,oy,oz,xs[x]+rowX[y],rowY[y],zs[x]+rowZ[y],max);count++;
+     }
+    }
+   }
   }
+ }
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const i=y*n+x,h=hits[i];pixels[i]=h?h&255:y<n/2?0:1;faces[i]=h>>>8;
  }
  if(outline){
   // Darken one side of genuine adjacent voxel/face boundaries.
   for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){let k=y*n+x;if(faces[k]&&((faces[k+1]&&faces[k]!==faces[k+1])||(faces[k+n]&&faces[k]!==faces[k+n])))pixels[k]++}
  }
- return {n:n,pixels:pixels,palette:palette}
+ return {n:n,pixels:pixels,palette:palette,rays:count}
 }
 const crcTable=new Uint32Array(256);
 for(let n=0;n<256;n++){let c=n;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;crcTable[n]=c>>>0}
