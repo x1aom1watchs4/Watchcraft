@@ -8,7 +8,7 @@
   <div class="view">
    <div class="scene" ontouchstart="lookStart" ontouchmove="lookMove" ontouchend="lookEnd" ontouchcancel="lookEnd">
     <image class="framebuffer" if="{{bitmap}}" src="{{frameUri}}" alt="blank" oncomplete="imageReady" onerror="imageFailed"/>
-    <div class="fallback" else style="background-color:{{skyColor}}"><div class="pixel" for="{{(i,r) in pixels}}" tid="id" style="{{r.st}}"></div></div>
+    <div class="fallback" else><div class="sky" style="background-color:{{skyColor}};"></div><div class="pixel" for="{{(i,r) in pixels}}" tid="id" style="left:{{r.x}}px;top:{{r.y}}px;width:{{r.w}}px;height:{{r.h}}px;background-color:{{r.c}};"></div></div>
    </div>
    <div class="crossh"></div><div class="crossv"></div>
    <text class="fps">{{fpsLabel}} · {{qualityName}}</text>
@@ -42,8 +42,8 @@
 import storage from '@system.storage'
 import router from '@system.router'
 import {World,NAMES} from '../../common/engine'
-import {raster,imageUri,compactFrame,matchSlots} from '../../common/renderer'
-let world=null,timer=null,last=0,frames=0,epoch=0,moveF=0,moveS=0,touch=null,visible=true,lastSave=0,lastPaint=0,dirty=true,saveReady=false,detail=48,lastHud=0,deadline=0,pending=0,slow=0,fast=0,mode='bitmap',activeUntil=0,skipBitmap=false,rayBudget=360,renderMs=0,avgGap=33,loadTimeout=null,loaded=false,slotState=[],slotCap=32,loopCount=0,paintMs=0,shownSize=0,changedSlots=0,lastActiveFps=0
+import {raster,imageUri,rectangles,compactFrame} from '../../common/renderer'
+let world=null,timer=null,last=0,frames=0,epoch=0,moveF=0,moveS=0,touch=null,visible=true,lastSave=0,lastPaint=0,dirty=true,saveReady=false,detail=48,lastHud=0,deadline=0,pending=0,slow=0,fast=0,mode='bitmap',activeUntil=0,skipBitmap=false,rayBudget=360,renderMs=0,avgGap=33,loadTimeout=null,loaded=false,slotCap=48,shownSize=0,previous=[],loopCount=0,paintMs=0
 const LEVELS=[16,24,32,40,48],SAFE=[8,12,16,20,24,28,32]
 export default {
  protected:{launchMode:'normal'},
@@ -72,16 +72,16 @@ export default {
  play(){if(!world){this.menuStatus='Мир загружается';return}this.resume()},
  newConfirm(){this.screen='confirm'},
  newWorld(){if(!world)return;world=new World(Math.floor(Date.now()%1000000));this.save();this.resume()},
- qualityToggle(){this.quality=this.quality?0:1;detail=mode==='safe'?(this.quality?16:12):(this.quality?48:32);if(this.renderSize!==detail)this.renderSize=detail;this.qualityName=this.quality?'MID':'LOW';slow=0;fast=0;storage.set({key:'watchcraft-quality',value:String(this.quality)});dirty=true},
+ qualityToggle(){this.quality=this.quality?0:1;detail=mode==='safe'?(this.quality?16:12):(this.quality?48:32);this.renderSize=detail;this.qualityName=this.quality?'MID':'LOW';slow=0;fast=0;storage.set({key:'watchcraft-quality',value:String(this.quality)});dirty=true},
  resume(){if(!world)return;this.screen='game';this.notice='';this.updateHud();dirty=true;this.start()},
  start(){
   if(timer||!visible||!world)return;
   mode=skipBitmap?'safe':'bitmap';this.bitmap=mode==='bitmap';this.frameUri='';pending=0;
-  detail=mode==='bitmap'?(this.quality?40:32):(this.quality?24:16);rayBudget=360;avgGap=33;renderMs=0;slotCap=32;slotState=[];this.pixels=[];loopCount=0;paintMs=0;shownSize=0;changedSlots=0;lastActiveFps=0;
+  detail=mode==='bitmap'?(this.quality?40:32):(this.quality?28:20);rayBudget=360;avgGap=33;renderMs=0;slotCap=this.quality?48:32;shownSize=0;previous=[];loopCount=0;paintMs=0;this.pixels=[];
   last=Date.now();deadline=last;lastPaint=0;lastHud=0;epoch=last;frames=0;slow=0;fast=0;activeUntil=last+1000;this.fps=0;this.fpsLabel='FPS —';dirty=true;
   const step=()=>{
    if(!visible||!world||this.screen!=='game'){timer=null;return}
-   try{this.frame()}catch(e){if(mode==='bitmap'){this.imageFailed()}else{this.stop();this.screen='pause';this.menuStatus='Рендер остановлен';return}}
+   try{this.frame()}catch(e){if(mode==='bitmap'){this.imageFailed()}else{this.stop();this.screen='pause';this.menuStatus='Рендер: '+String(e&&e.message||e).slice(0,65);return}}
    if(visible&&this.screen==='game'){deadline+=1000/30;const end=Date.now();if(deadline<end)deadline=end;timer=setTimeout(step,Math.max(4,Math.round(deadline-end)))}else timer=null
   };
   timer=setTimeout(step,1)
@@ -97,11 +97,11 @@ export default {
   this.renderName='SAFE';this.notice='PNG не поддерживается'
  },
  adapt(ms,over){
-  let levels=mode==='bitmap'?LEVELS:SAFE,cap=mode==='bitmap'?(this.quality?56:32):(this.quality?32:16);
+  let levels=mode==='bitmap'?LEVELS:SAFE,cap=mode==='bitmap'?(this.quality?56:32):(this.quality?32:20);
   if(over||ms>36){slow++;fast=0}else if(ms<26){fast++;slow=Math.max(0,slow-1)}else{fast=0;slow=Math.max(0,slow-1)}
   let i=levels.indexOf(detail);
-  if(over||slow>=3){if(mode==='safe'&&slotCap>16){slotCap=Math.max(16,slotCap-4);dirty=true}else if(i>0){detail=levels[i-1];dirty=true}slow=0;fast=0}
-  else if(fast>=90){if(mode==='safe'&&slotCap<32){slotCap=Math.min(32,slotCap+4);dirty=true}else if(i>=0&&i<levels.length-1&&detail<cap){detail=levels[i+1];dirty=true}fast=0}
+  if(over||slow>=3){if(mode==='safe'&&slotCap>20){slotCap=Math.max(20,slotCap-4);dirty=true}else if(i>0){detail=levels[i-1];dirty=true}slow=0;fast=0}
+  else if(fast>=90){if(mode==='safe'&&slotCap<(this.quality?48:32)){slotCap=Math.min(this.quality?48:32,slotCap+4);dirty=true}else if(i>=0&&i<levels.length-1&&detail<cap){detail=levels[i+1];dirty=true}fast=0}
  },
  frame(){
   let now=Date.now(),rawGap=now-last,gap=Math.min(180,rawGap);last=now;avgGap=avgGap*.85+rawGap*.15;loopCount++;
@@ -118,35 +118,30 @@ export default {
     if(uri!==this.frameUri){pending=Date.now();this.frameUri=uri;this.adapt(pending-begin,false)}
     dirty=false;lastPaint=now;
    }else{
-    const f=raster(world,detail,true,Math.min(rayBudget,256));
-    const compact=compactFrame(f,slotCap);renderMs=Date.now()-begin;shownSize=compact.n;
-    const paintStart=Date.now();
-    // Fixed native slots, one style-object write per changed rectangle.
-    if(this.pixels.length!==32){
-     const slots=[];for(let i=0;i<32;i++)slots.push({id:i,st:{left:'0px',top:'0px',width:'0px',height:'0px',backgroundColor:'#000000'}});
-     this.pixels=slots;slotState=[]
+    const f=raster(world,detail,true,Math.min(rayBudget,320));
+    const compact=compactFrame(f,slotCap);
+    renderMs=Date.now()-begin;shownSize=compact.n;
+    const paintStart=Date.now(),rr=compact.rects,next=[];
+    // Use scalar style bindings from 0.6.2 and one list update per frame.
+    let changed=previous.length!==rr.length;
+    for(let i=0;i<rr.length;i++){
+     const q=rr[i],old=previous[i];
+     if(!old||q.x!==old.x||q.y!==old.y||q.w!==old.w||q.h!==old.h||q.c!==old.c)changed=true;
+     next.push({id:i,x:q.x,y:q.y,w:q.w,h:q.h,c:q.c})
     }
-    const next=matchSlots(slotState,compact.rects,32);changedSlots=0;
-    for(let i=0;i<32;i++){
-     if(next[i]===slotState[i])continue;
-     const q=next[i];
-     this.pixels[i].st=q?{left:q.x+'px',top:q.y+'px',width:q.w+'px',height:q.h+'px',backgroundColor:q.c}:{left:'0px',top:'0px',width:'0px',height:'0px',backgroundColor:'#000000'};
-     changedSlots++
-    }
-    slotState=next;
-    if(this.skyColor!==compact.sky)this.skyColor=compact.sky;
+    if(this.skyColor!==compact.sky){this.skyColor=compact.sky;changed=true}
+    if(changed){this.pixels=next;previous=next;frames++}
     paintMs=Date.now()-paintStart;
-    if(changedSlots)frames++;
     lastPaint=now;dirty=false;
     this.adapt(Math.max(Date.now()-begin,active?avgGap:0),false);
    }
-   this.renderSize=detail;const label=mode==='bitmap'?'PNG '+detail:'FAST '+shownSize;if(this.qualityName!==label)this.qualityName=label;
+   const label=mode==='bitmap'?'PNG '+detail:'MID '+shownSize;if(this.renderSize!==detail)this.renderSize=detail;if(this.qualityName!==label)this.qualityName=label;
   }
   if(now-lastHud>=250){lastHud=now;this.updateHud()}
-  if(now-epoch>=1000){this.fps=Math.round(frames*1000/(now-epoch));if(active){lastActiveFps=this.fps;this.fpsLabel='FPS '+this.fps}else this.fpsLabel='FPS —';this.perfLabel='C'+renderMs+' U'+paintMs+' L'+Math.round(loopCount*1000/(now-epoch))+' N'+changedSlots;frames=0;loopCount=0;epoch=now}
+  if(now-epoch>=1000){this.fps=Math.round(frames*1000/(now-epoch));this.fpsLabel=active?'FPS '+this.fps:'FPS —';this.perfLabel='C'+renderMs+' U'+paintMs+' L'+Math.round(loopCount*1000/(now-epoch));frames=0;loopCount=0;epoch=now}
   if(now-lastSave>20000){lastSave=now;this.save()}
  },
- updateHud(){if(this.hp!==world.hp)this.hp=world.hp;if(this.food!==world.food)this.food=world.food;const day=Math.cos(world.time/240*2*Math.PI)>-.25?'DAY':'NIGHT';if(this.day!==day)this.day=day;const selected=NAMES[world.selected]+' ×'+world.inv[world.selected];if(this.selectedName!==selected)this.selectedName=selected;let h=world.target(),name=h?NAMES[h.b]:'';if(this.targetName!==name)this.targetName=name},
+ updateHud(){this.hp=world.hp;this.food=world.food;this.day=Math.cos(world.time/240*2*Math.PI)>-.25?'DAY':'NIGHT';this.selectedName=NAMES[world.selected]+' ×'+world.inv[world.selected];let h=world.target();this.targetName=h?NAMES[h.b]:''},
  left(){moveS=-1;moveF=0;world.move(0,-1,.12);dirty=true},right(){moveS=1;moveF=0;world.move(0,1,.12);dirty=true},forward(){moveF=1;moveS=0;world.move(1,0,.12);dirty=true},backward(){moveF=-1;moveS=0;world.move(-1,0,.12);dirty=true},stopMove(){moveF=0;moveS=0},jump(){world.jump();dirty=true},
  lookStart(e){let t=e.touches&&e.touches[0];if(t)touch={x:t.clientX,y:t.clientY}},
  lookMove(e){let t=e.touches&&e.touches[0];if(!t||!touch)return;world.yaw+=(t.clientX-touch.x)*.012;world.pitch=Math.max(-1.15,Math.min(1.15,world.pitch-(t.clientY-touch.y)*.012));touch={x:t.clientX,y:t.clientY};dirty=true},
@@ -156,8 +151,8 @@ export default {
  select(id){if(id<=8){world.selected=id;this.resume()}},craftMenu(){this.screen='craft';this.notice=''},craftPlanks(){this.actionMessage(world.craft(6))},craftBench(){this.actionMessage(world.craft(7))},craftPick(){this.actionMessage(world.craft(10))},craftGlass(){this.actionMessage(world.craft(8))},eat(){this.actionMessage(world.eat());this.inventory()},
  pause(){this.stop();this.screen='pause';this.save()},
  save(){if(!world||!saveReady)return;storage.set({key:'watchcraft-save-v1',value:JSON.stringify(world.save()),fail:()=>{this.menuStatus='Ошибка сохранения'}})},
- saveMenu(){if(!world)return;storage.set({key:'watchcraft-save-v1',value:JSON.stringify(world.save()),success:()=>{this.menuStatus='Мир сохранён'},fail:()=>{this.menuStatus='Ошибка сохранения'}})},
- exitMenu(){this.stop();this.save();this.pixels=[];slotState=[];this.frameUri='';router.back()}
+ saveMenu(){if(!world||!saveReady){this.menuStatus='Сохранение недоступно';return}storage.set({key:'watchcraft-save-v1',value:JSON.stringify(world.save()),success:()=>{this.menuStatus='Мир сохранён'},fail:()=>{this.menuStatus='Ошибка сохранения'}})},
+ exitMenu(){this.stop();this.save();this.pixels=[];previous=[];this.frameUri='';router.back()}
 }
 </script>
 <style>
@@ -209,4 +204,5 @@ text { font-family: ru; color: #f0f3ea; text-align: center; }
 .framebuffer,.fallback { position:absolute; left:0px; top:0px; width:466px; height:466px; object-fit:cover; }
 .perf { position:absolute; left:115px; top:76px; width:236px; height:18px; font-size:12px; color:#ffffff; }
 .wide { height:43px; margin:3px; }
+.sky { position:absolute; left:0px; top:0px; width:466px; height:466px; background-color:#78b5e3; }
 </style>

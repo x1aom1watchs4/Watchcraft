@@ -1,8 +1,8 @@
 {
   "package": "com.watchcraft.game",
   "name": "Watchcraft",
-  "versionName": "0.6.3",
-  "versionCode": 10,
+  "versionName": "0.6.4",
+  "versionCode": 11,
   "icon": "/common/icon.png",
   "minPlatformVersion": 1000,
   "deviceTypeList": [
