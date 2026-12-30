@@ -1,4 +1,4 @@
-# Watchcraft 0.6.1
+# Watchcraft 0.6.2
 
 Самостоятельная офлайн voxel sandbox для Xiaomi Watch S4 / Xiaomi Vela. Оригинальная игра, не официальный Minecraft и не порт его кода или ресурсов.
 
