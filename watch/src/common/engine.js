@@ -89,7 +89,7 @@ class World {
     left=x;prev=color;
    }
   }
-  return merged.map(r=>({x:r.x*cell,y:r.y*cell,w:r.w*cell,h:r.h*cell,c:palette[r.k]}))
+  return merged.map(r=>({x:r.x*cell,y:r.y*cell,w:r.w*cell,h:r.h*cell,c:palette[r.k],id:cols*4096+r.y*64+r.x}))
  }
 
 }
