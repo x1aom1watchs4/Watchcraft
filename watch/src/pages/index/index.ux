@@ -7,10 +7,11 @@
  <div class="game" elif="{{screen === 'game'}}">
   <div class="view">
    <div class="scene" ontouchstart="lookStart" ontouchmove="lookMove" ontouchend="lookEnd" ontouchcancel="lookEnd">
-    <div class="pixel" for="{{(i,r) in pixels}}" tid="id" style="left:{{r.x}}px;top:{{r.y}}px;width:{{r.w}}px;height:{{r.h}}px;background-color:{{r.c}};"></div>
+    <image class="framebuffer" if="{{bitmap}}" src="{{frameUri}}" alt="blank" oncomplete="imageReady" onerror="imageFailed"/>
+    <div class="fallback" else><div class="pixel" for="{{(i,r) in pixels}}" tid="id" style="left:{{r.x}}px;top:{{r.y}}px;width:{{r.w}}px;height:{{r.h}}px;background-color:{{r.c}};"></div></div>
    </div>
    <div class="crossh"></div><div class="crossv"></div>
-   <text class="fps">FPS {{fps}} · {{qualityName}}</text>
+   <text class="fps">{{fpsLabel}} · {{qualityName}}</text>
    <text class="stats">HP {{hp}}/10 | FOOD {{food}}/10</text>
    <text class="target">{{targetName}}</text>
    <text class="overlay up" ontouchstart="forward" ontouchend="stopMove" ontouchcancel="stopMove">↑</text>
@@ -40,12 +41,14 @@
 <script>
 import storage from '@system.storage'
 import {World,NAMES} from '../../common/engine'
-let world=null,timer=null,last=0,frames=0,epoch=0,moveF=0,moveS=0,touch=null,visible=true,lastSave=0,lastPaint=0,dirty=true,saveReady=false,detail=52,slow=0,fast=0,lastHud=0,delay=33,avgGap=33,previousFrame=null,deadline=0
-const LEVELS=[16,24,32,40,44,52];
+import {raster,imageUri,rectangles} from '../../common/renderer'
+let world=null,timer=null,last=0,frames=0,epoch=0,moveF=0,moveS=0,touch=null,visible=true,lastSave=0,lastPaint=0,dirty=true,saveReady=false,detail=48,lastHud=0,deadline=0,pending=0,slow=0,fast=0,mode='bitmap',activeUntil=0,skipBitmap=false
+const LEVELS=[16,24,32,40,48,56],SAFE=[8,10,12,16,20,24]
 export default {
- private:{screen:'menu',quality:1,qualityName:'MID',renderSize:52,pixels:[],fps:0,hp:10,food:10,day:'DAY',notice:'',selectedName:'',targetName:'',inventoryRows:[],menuStatus:'Загрузка мира…'},
+ private:{screen:'menu',quality:1,qualityName:'MID',renderSize:48,pixels:[],fps:0,fpsLabel:'FPS —',bitmap:true,frameUri:'',hp:10,food:10,day:'DAY',notice:'',selectedName:'',targetName:'',inventoryRows:[],menuStatus:'Загрузка мира…'},
  onInit(){
   storage.get({key:'watchcraft-save-v1',success:(v)=>{try{world=World.load(v?JSON.parse(v):null)}catch(e){world=new World()}saveReady=true;this.menuStatus='Мир готов'},fail:()=>{world=new World();saveReady=true;this.menuStatus='Мир готов'}})
+  storage.get({key:'watchcraft-render-safe-v1',success:(v)=>{if(v==='1'){skipBitmap=true;mode='safe';this.bitmap=false}}});
   storage.get({key:'watchcraft-quality',success:(v)=>{if(v==='0'){this.quality=0;this.qualityName='LOW';detail=32;this.renderSize=32}}})
  },
  onShow(){visible=true;if(this.screen==='game')this.start()},
@@ -55,59 +58,65 @@ export default {
  play(){if(!saveReady)return;if(!world)world=new World();this.resume()},
  newConfirm(){this.screen='confirm'},
  newWorld(){if(!saveReady)return;world=new World(Math.floor(Date.now()%1000000));this.save();this.resume()},
- qualityToggle(){this.quality=this.quality?0:1;detail=this.quality?52:32;this.renderSize=detail;this.qualityName=this.quality?'MID':'LOW';slow=0;fast=0;delay=1000/30;storage.set({key:'watchcraft-quality',value:String(this.quality)});dirty=true},
+ qualityToggle(){this.quality=this.quality?0:1;detail=mode==='safe'?(this.quality?16:12):(this.quality?48:32);this.renderSize=detail;this.qualityName=this.quality?'MID':'LOW';slow=0;fast=0;storage.set({key:'watchcraft-quality',value:String(this.quality)});dirty=true},
  resume(){if(!world)return;this.screen='game';this.notice='';this.updateHud();dirty=true;this.start()},
  start(){
-  if(timer||!visible||!world)return;last=Date.now();deadline=last;previousFrame=null;lastPaint=0;lastHud=0;epoch=last;frames=0;slow=0;fast=0;delay=1000/30;avgGap=33;this.fps=0;dirty=true;
+  if(timer||!visible||!world)return;
+  mode=skipBitmap?'safe':'bitmap';this.bitmap=mode==='bitmap';this.frameUri='';pending=0;
+  detail=mode==='bitmap'?(this.quality?48:32):(this.quality?16:12);
+  last=Date.now();deadline=last;lastPaint=0;lastHud=0;epoch=last;frames=0;slow=0;fast=0;activeUntil=last+1000;this.fps=0;this.fpsLabel='FPS —';dirty=true;
   const step=()=>{
    if(!visible||!world||this.screen!=='game'){timer=null;return}
-   const begun=Date.now();
-   try{this.frame()}catch(e){this.stop();this.notice='Ошибка рендера';this.screen='pause';this.menuStatus='Рендер остановлен';return}
-   if(visible&&this.screen==='game'){
-    deadline+=delay;
-    const end=Date.now();
-    if(deadline<end)deadline=end;
-    timer=setTimeout(step,Math.max(1,Math.round(deadline-end)));
-   }else timer=null
+   try{this.frame()}catch(e){if(mode==='bitmap'){this.imageFailed()}else{this.stop();this.screen='pause';this.menuStatus='Рендер остановлен';return}}
+   if(visible&&this.screen==='game'){deadline+=1000/30;const end=Date.now();if(deadline<end)deadline=end;timer=setTimeout(step,Math.max(4,Math.round(deadline-end)))}else timer=null
   };
   timer=setTimeout(step,1)
  },
- stop(){if(timer){clearTimeout(timer);timer=null}moveF=0;moveS=0;touch=null},
+ stop(){if(timer){clearTimeout(timer);timer=null}pending=0;moveF=0;moveS=0;touch=null},
+ imageReady(){
+  if(mode!=='bitmap'||!pending||!visible||this.screen!=='game')return;
+  let elapsed=Date.now()-pending;pending=0;frames++;this.adapt(elapsed,false);
+ },
+ imageFailed(){
+  if(mode!=='bitmap')return;
+  mode='safe';skipBitmap=true;pending=0;this.bitmap=false;this.frameUri='';detail=this.quality?16:12;dirty=true;slow=0;fast=0;
+  storage.set({key:'watchcraft-render-safe-v1',value:'1'})
+ },
+ adapt(ms,over){
+  let levels=mode==='bitmap'?LEVELS:SAFE,cap=mode==='bitmap'?(this.quality?56:32):(this.quality?24:12);
+  if(over||ms>32){slow++;fast=0}else if(ms<17){fast++;slow=Math.max(0,slow-1)}else{fast=0;slow=Math.max(0,slow-1)}
+  let i=levels.indexOf(detail);
+  if(over||slow>=3){if(i>0){detail=levels[i-1];dirty=true}slow=0;fast=0}
+  else if(fast>=90){if(i>=0&&i<levels.length-1&&detail<cap){detail=levels[i+1];dirty=true}fast=0}
+ },
  frame(){
-  if(!world||!visible||this.screen!=='game')return;
-  let now=Date.now(),gap=now-last,dt=Math.min(.10,gap/1000);last=now;
-  let y=world.y;if(moveF||moveS){world.move(moveF,moveS,dt);dirty=true}world.tick(dt);if(Math.abs(world.y-y)>.004)dirty=true;
-  // Generate real frames on every tick, including when standing still.
-  {
-   const active=true;
-   let begun=Date.now(),rects=world.render(this.quality,detail),cost=Date.now()-begun;
-   // Hard bound on the number of native drawing nodes. Do not mount oversized frames.
-   if(rects.length<=380){
-    let same=previousFrame&&previousFrame.length===rects.length;
-    if(same)for(let i=0;i<rects.length;i++){let a=previousFrame[i],b=rects[i];if(a.id!==b.id||a.c!==b.c||a.h!==b.h||a.w!==b.w){same=false;break}}
-    if(!same){previousFrame=rects;this.pixels=rects}
-    lastPaint=now;frames++;dirty=false
+  let now=Date.now(),gap=Math.min(180,now-last);last=now;
+  let y=world.y;const steps=Math.max(1,Math.ceil(gap/40)),dt=gap/1000/steps;
+  for(let i=0;i<steps;i++){if(moveF||moveS)world.move(moveF,moveS,dt);world.tick(dt)}
+  if(moveF||moveS||touch!==null||Math.abs(world.y-y)>.004)dirty=true;
+  if(dirty)activeUntil=now+750;
+  if(mode==='bitmap'&&pending&&now-pending>700){this.imageFailed()}
+  const active=now<activeUntil;
+  if(!pending&&(dirty||now-lastPaint>1000)){
+   const begin=Date.now();
+   if(mode==='bitmap'){
+    const uri=imageUri(raster(world,detail,true));
+    if(uri!==this.frameUri){pending=Date.now();this.frameUri=uri;this.adapt(pending-begin,false)}
+    dirty=false;lastPaint=now;
+   }else{
+    // At most 64 native nodes, reused in-place (even if their bounds change).
+    let rr=rectangles(raster(world,detail,false));
+    if(rr.length>64){this.adapt(Date.now()-begin,true);dirty=true}
+    else{
+     if(this.pixels.length!==64){const slots=[];for(let i=0;i<64;i++)slots.push({id:i,x:0,y:0,w:0,h:0,c:'#000000'});this.pixels=slots}
+     for(let i=0;i<64;i++){const q=rr[i],s=this.pixels[i];if(q){if(s.x!==q.x)s.x=q.x;if(s.y!==q.y)s.y=q.y;if(s.w!==q.w)s.w=q.w;if(s.h!==q.h)s.h=q.h;if(s.c!==q.c)s.c=q.c}else if(s.w!==0){s.w=0;s.h=0}}
+     frames++;lastPaint=now;dirty=false;this.adapt(Math.max(Date.now()-begin,active?gap:0),false);
+    }
    }
-   else dirty=true;
-   let overloaded=rects.length>380||cost>24;
-   if(active){
-    avgGap=avgGap*.85+gap*.15;
-    if(avgGap>38)overloaded=true
-   }
-   if(overloaded){slow++;fast=0}else if(active&&cost<13&&avgGap<36){fast++;slow=Math.max(0,slow-1)}else{fast=0;slow=Math.max(0,slow-1)}
-   if(rects.length>380||slow>=3){
-    let i=LEVELS.indexOf(detail);if(i>0){detail=LEVELS[i-1];dirty=true}else delay=Math.min(67,delay+5);
-    slow=0;fast=0;
-   }else if(fast>=120){
-    const ceiling=this.quality?52:32;let i=LEVELS.indexOf(detail);
-    if(delay>33)delay=Math.max(33,delay-5);
-    else if(detail<ceiling&&i<LEVELS.length-1){detail=LEVELS[i+1];dirty=true}
-    fast=0;
-   }
-   if(this.renderSize!==detail){this.renderSize=detail;this.qualityName=(this.quality?'MID':'LOW')+' '+detail}
+   this.renderSize=detail;this.qualityName=(mode==='bitmap'?'PNG':'SAFE')+' '+detail;
   }
-  if(now-lastHud>=120){lastHud=now;this.updateHud()}
-  if(now-epoch>=1000){this.fps=Math.round(frames*1000/(now-epoch));frames=0;epoch=now}
+  if(now-lastHud>=150){lastHud=now;this.updateHud()}
+  if(now-epoch>=1000){this.fps=Math.round(frames*1000/(now-epoch));this.fpsLabel=active?'FPS '+this.fps:'Пауза кадров';frames=0;epoch=now}
   if(now-lastSave>20000){lastSave=now;this.save()}
  },
  updateHud(){this.hp=world.hp;this.food=world.food;this.day=Math.cos(world.time/240*2*Math.PI)>-.25?'DAY':'NIGHT';this.selectedName=NAMES[world.selected]+' ×'+world.inv[world.selected];let h=world.target();this.targetName=h?NAMES[h.b]:''},
@@ -121,7 +130,7 @@ export default {
  pause(){this.stop();this.screen='pause';this.save()},
  save(){if(!world||!saveReady)return;storage.set({key:'watchcraft-save-v1',value:JSON.stringify(world.save()),fail:()=>{this.menuStatus='Ошибка сохранения'}})},
  saveMenu(){if(!world)return;storage.set({key:'watchcraft-save-v1',value:JSON.stringify(world.save()),success:()=>{this.menuStatus='Мир сохранён'},fail:()=>{this.menuStatus='Ошибка сохранения'}})},
- exitMenu(){this.stop();this.save();this.pixels=[];previousFrame=null;this.screen='menu'}
+ exitMenu(){this.stop();this.save();this.pixels=[];this.frameUri='';this.screen='menu'}
 }
 </script>
 <style>
@@ -170,4 +179,5 @@ text { font-family: ru; color: #f0f3ea; text-align: center; }
 .mine2 { left:330px; top:258px; background-color:rgba(108,65,35,0.85); } .place2 { left:386px; top:258px; background-color:rgba(50,110,45,0.85); }
 .jump2 { left:330px; top:312px; } .bag { left:181px; top:374px; width:104px; font-size:19px; } .pause2 { left:347px; top:86px; }
 .notice { position:absolute; left:123px; top:425px; width:220px; background-color:#26382d; border-radius:8px; }
+.framebuffer,.fallback { position:absolute; left:0px; top:0px; width:466px; height:466px; object-fit:cover; }
 </style>

@@ -9,7 +9,7 @@ jobs:
         with:
           node-version: 20
       - name: Test voxel engine
-        run: node tests/engine.mjs
+        run: node tests/engine.mjs && node tests/renderer.mjs
       - name: Generate original icon and Cyrillic font
         run: |
           sudo apt-get update -qq
