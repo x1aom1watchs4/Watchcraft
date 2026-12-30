@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {inflateSync} from 'node:zlib';
 const load=async path=>import('data:text/javascript;base64,'+Buffer.from(readFileSync(new URL(path,import.meta.url),'utf8')).toString('base64'));
 const {World}=await load('../watch/src/common/engine.js');
-const {raster,png,imageUri,rectangles,trace}=await load('../watch/src/common/renderer.js');
+const {raster,png,imageUri,rectangles,trace,compactFrame,matchSlots}=await load('../watch/src/common/renderer.js');
 const w=new World(1234);
 for(const n of [8,12,16,24,32,48,56]){
  const f=raster(w,n,true),p=png(f),decoded=Buffer.from(imageUri(f).split(',')[1],'base64');
@@ -25,3 +25,16 @@ for(let angle=0;angle<12;angle++){
  }
 }
 console.log('PASS: bounded adaptive 3D sampling');
+
+let prev=[];
+for(let i=0;i<16;i++){
+ w.yaw=i*Math.PI/8;
+ for(const cap of [16,24,32]){
+  const f=raster(w,24,true,256),c=compactFrame(f,cap);
+  assert(c.rects.length<=cap);assert(c.n>=4);
+  for(const a of c.rects){assert(a.w>0&&a.h>0&&a.x>=0&&a.y>=0&&a.x+a.w<=466&&a.y+a.h<=466)}
+  const next=matchSlots(prev,c.rects,32);assert.equal(next.filter(Boolean).length,c.rects.length);
+  const same=matchSlots(next,c.rects,32);for(let j=0;j<32;j++)assert.equal(same[j],next[j]);prev=next
+ }
+}
+console.log('PASS: bounded compact renderer and stable slot reuse');

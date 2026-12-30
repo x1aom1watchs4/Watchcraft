@@ -1,7 +1,7 @@
 <template>
  <div class="page">
   <text class="title">WATCHCRAFT</text>
-  <text class="sub">3D SURVIVAL · 0.6.2</text>
+  <text class="sub">3D SURVIVAL · 0.6.3</text>
   <text class="button" onclick="play">ИГРАТЬ / PLAY</text>
   <text class="button secondary" onclick="safe">SAFE MODE</text>
   <text class="hint">{{status}}</text>

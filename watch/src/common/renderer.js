@@ -135,4 +135,42 @@ function rectangles(frame){
  }
  return rows.map((r,i)=>({id:i,x:Math.round(r.x*cell),y:Math.round(r.y*cell),w:Math.round((r.x+r.w)*cell)-Math.round(r.x*cell),h:Math.round((r.y+r.h)*cell)-Math.round(r.y*cell),c:colors[r.k]}))
 }
-export {raster,png,imageUri,rectangles,trace};
+const compactPixels=new Uint8Array(CAP);
+function compactFrame(frame,limit){
+ const source=frame.n;
+ // Choose sky palette 0 for both halves, and remove subtle fog differences.
+ // Preserve material, face lighting and near cube outline where budget permits.
+ const sky=colors[0];
+ let n=source,rects=[];
+ while(n>=4){
+  const reduced=n!==source;
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   let c=frame.pixels[Math.min(source-1,Math.floor((y+.5)*source/n))*source+Math.min(source-1,Math.floor((x+.5)*source/n))];
+   if(c<2)c=0;
+   else if(reduced)c=2+((c-2)&~3);
+   else c=2+((c-2)&~2);
+   compactPixels[y*n+x]=c;
+  }
+  rects=rectangles({n:n,pixels:compactPixels}).filter(q=>q.c!==sky);
+  if(rects.length<=limit)break;
+  n=Math.max(4,n-4);
+  if(n===4){
+   for(let y=0;y<4;y++)for(let x=0;x<4;x++){let c=frame.pixels[Math.floor((y+.5)*source/4)*source+Math.floor((x+.5)*source/4)];compactPixels[y*4+x]=c<2?0:2+((c-2)&~3)}
+   rects=rectangles({n:4,pixels:compactPixels}).filter(q=>q.c!==sky);break
+  }
+ }
+ return {rects:rects,sky:sky,n:n}
+}
+// Keep already displayed rectangles in their existing slots, even if render order changes.
+// Changed slots only are returned. Rectangles never overlap.
+function matchSlots(previous,next,limit){
+ const out=new Array(limit),used=new Uint8Array(next.length);
+ for(let i=0;i<limit;i++){
+  const a=previous[i];if(!a)continue;
+  for(let j=0;j<next.length;j++){let b=next[j];if(!used[j]&&a.x===b.x&&a.y===b.y&&a.w===b.w&&a.h===b.h&&a.c===b.c){out[i]=a;used[j]=1;break}}
+ }
+ let pos=0;
+ for(let j=0;j<next.length;j++)if(!used[j]){while(pos<limit&&out[pos])pos++;if(pos<limit)out[pos++]=next[j]}
+ return out
+}
+export {raster,png,imageUri,rectangles,trace,compactFrame,matchSlots};
