@@ -1,0 +1,10 @@
+{
+  "name": "watchcraft",
+  "version": "0.1.0",
+  "scripts": {
+    "release": "aiot release"
+  },
+  "devDependencies": {
+    "aiot-toolkit": "2.0.4"
+  }
+}

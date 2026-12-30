@@ -1,0 +1,7 @@
+watch/node_modules/
+watch/dist/
+watch/sign/
+watch/src/common/ru.ttf
+watch/src/common/icon.png
+watch/src/common/FONT-LICENSE.txt
+*.pem

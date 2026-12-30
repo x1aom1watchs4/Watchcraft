@@ -1,0 +1,27 @@
+{
+  "package": "com.watchcraft.game",
+  "name": "Watchcraft",
+  "versionName": "0.1.0",
+  "versionCode": 1,
+  "icon": "/common/icon.png",
+  "minPlatformVersion": 1000,
+  "deviceTypeList": [
+    "watch"
+  ],
+  "features": [
+    {
+      "name": "system.storage"
+    }
+  ],
+  "config": {
+    "designWidth": 466
+  },
+  "router": {
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": {
+        "component": "index"
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+name: Build Watchcraft
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test voxel engine
+        run: node tests/engine.mjs
+      - name: Generate original icon and Cyrillic font
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-dejavu-core
+          mkdir -p watch/src/common
+          cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf watch/src/common/ru.ttf
+          cp /usr/share/doc/fonts-dejavu-core/copyright watch/src/common/FONT-LICENSE.txt
+          python3 tools/icon.py
+      - name: Sign and build RPK
+        env:
+          PRIVATE_PEM: ${{ secrets.PRIVATE_PEM }}
+          CERTIFICATE_PEM: ${{ secrets.CERTIFICATE_PEM }}
+        run: |
+          set -euo pipefail
+          mkdir -p watch/sign/release
+          if [ -n "$PRIVATE_PEM" ] && [ -n "$CERTIFICATE_PEM" ]; then
+            printf '%s\n' "$PRIVATE_PEM" > watch/sign/private.pem
+            printf '%s\n' "$CERTIFICATE_PEM" > watch/sign/certificate.pem
+          else
+            echo "::warning::Using an ephemeral signing key. Configure PRIVATE_PEM and CERTIFICATE_PEM for stable updates."
+            openssl req -newkey rsa:2048 -nodes -keyout watch/sign/private.pem -x509 -days 3650 -out watch/sign/certificate.pem -subj '/CN=Watchcraft Test'
+          fi
+          cp watch/sign/*.pem watch/sign/release/
+          cd watch
+          npm install
+          npm run release
+          test -n "$(find dist -maxdepth 1 -name '*.rpk' -print -quit)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Watchcraft-RPK
+          path: watch/dist/*.rpk
+          if-no-files-found: error
