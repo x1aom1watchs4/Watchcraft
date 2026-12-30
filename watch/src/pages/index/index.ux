@@ -2,12 +2,13 @@
 <div class="root">
  <div class="menu" if="{{screen === 'menu'}}">
   <text class="logo">WATCHCRAFT</text><text class="sub">3D VOXEL SURVIVAL</text>
-  <text class="wide green" onclick="play">ИГРАТЬ</text><text class="wide" onclick="qualityToggle">Графика: {{qualityName}}</text><text class="wide" onclick="newConfirm">Новый мир</text><text class="tiny">{{menuStatus}}</text>
+  <text class="wide green" onclick="play">ИГРАТЬ</text><text class="wide" onclick="qualityToggle">Графика: {{qualityName}}</text><text class="wide" onclick="renderToggle">Рендер: {{renderName}}</text><text class="wide" onclick="newConfirm">Новый мир</text><text class="tiny">{{menuStatus}}</text>
  </div>
  <div class="game" elif="{{screen === 'game'}}">
   <div class="view">
    <div class="scene" ontouchstart="lookStart" ontouchmove="lookMove" ontouchend="lookEnd" ontouchcancel="lookEnd">
-    <image class="framebuffer" if="{{bitmap}}" src="{{frameUri}}" alt="blank" oncomplete="imageReady" onerror="imageFailed"/>
+    <div class="tileview" if="{{tileMode}}" style="background-color:{{skyColor}}"><text class="tilelayer" for="{{(i,l) in layers}}" tid="id" style="left:{{l.x}}px;top:{{l.y}}px;width:{{l.w}}px;height:{{l.h}}px;font-size:{{l.f}}px;line-height:{{l.f}}px;color:{{l.c}};">{{l.s}}</text></div>
+    <image class="framebuffer" elif="{{bitmap}}" src="{{frameUri}}" alt="blank" oncomplete="imageReady" onerror="imageFailed"/>
     <div class="fallback" else><div class="pixel" for="{{(i,r) in pixels}}" tid="id" style="left:{{r.x}}px;top:{{r.y}}px;width:{{r.w}}px;height:{{r.h}}px;background-color:{{r.c}};"></div></div>
    </div>
    <div class="crossh"></div><div class="crossv"></div>
@@ -33,7 +34,7 @@
   <text class="section">КРАФТ</text><text class="recipe" onclick="craftPlanks">Доски ×4 / дерево ×1</text><text class="recipe" onclick="craftBench">Верстак / доски ×4</text><text class="recipe" onclick="craftPick">Кирка / доски ×3</text><text class="recipe" onclick="craftGlass">Стекло ×2 / камень ×2</text><text class="tiny">{{notice}}</text><text class="wide green" onclick="inventory">Назад</text>
  </div>
  <div class="menu" elif="{{screen === 'pause'}}">
-  <text class="section">ПАУЗА</text><text class="wide green" onclick="resume">Продолжить</text><text class="wide" onclick="qualityToggle">Графика: {{qualityName}}</text><text class="wide" onclick="saveMenu">Сохранить</text><text class="wide" onclick="exitMenu">В меню</text><text class="tiny">{{menuStatus}}</text>
+  <text class="section">ПАУЗА</text><text class="wide green" onclick="resume">Продолжить</text><text class="wide" onclick="qualityToggle">Графика: {{qualityName}}</text><text class="wide" onclick="renderToggle">Рендер: {{renderName}}</text><text class="wide" onclick="saveMenu">Сохранить</text><text class="wide" onclick="exitMenu">В меню</text><text class="tiny">{{menuStatus}}</text>
  </div>
  <div class="menu" else><text class="section">НОВЫЙ МИР?</text><text class="tiny">Старое сохранение будет заменено.</text><text class="wide green" onclick="newWorld">Создать</text><text class="wide" onclick="exitMenu">Отмена</text></div>
 </div>
@@ -42,13 +43,14 @@
 import storage from '@system.storage'
 import {World,NAMES} from '../../common/engine'
 import {raster,imageUri,rectangles} from '../../common/renderer'
-let world=null,timer=null,last=0,frames=0,epoch=0,moveF=0,moveS=0,touch=null,visible=true,lastSave=0,lastPaint=0,dirty=true,saveReady=false,detail=48,lastHud=0,deadline=0,pending=0,slow=0,fast=0,mode='bitmap',activeUntil=0,skipBitmap=false
-const LEVELS=[16,24,32,40,48,56],SAFE=[8,10,12,16,20,24]
+import {tiles} from '../../common/tiles'
+let world=null,timer=null,last=0,frames=0,epoch=0,moveF=0,moveS=0,touch=null,visible=true,lastSave=0,lastPaint=0,dirty=true,saveReady=false,detail=48,lastHud=0,deadline=0,pending=0,slow=0,fast=0,mode='tile',activeUntil=0,preferred='tile',renderCost=0,avgGap=33
+const LEVELS=[16,24,32,40,48,56,64],SAFE=[8,10,12,16,20,24]
 export default {
- private:{screen:'menu',quality:1,qualityName:'MID',renderSize:48,pixels:[],fps:0,fpsLabel:'FPS —',bitmap:true,frameUri:'',hp:10,food:10,day:'DAY',notice:'',selectedName:'',targetName:'',inventoryRows:[],menuStatus:'Загрузка мира…'},
+ private:{screen:'menu',quality:1,qualityName:'MID',renderSize:48,pixels:[],fps:0,fpsLabel:'FPS —',bitmap:false,tileMode:true,layers:[],skyColor:'#87b9db',renderName:'TTF',frameUri:'',hp:10,food:10,day:'DAY',notice:'',selectedName:'',targetName:'',inventoryRows:[],menuStatus:'Загрузка мира…'},
  onInit(){
   storage.get({key:'watchcraft-save-v1',success:(v)=>{try{world=World.load(v?JSON.parse(v):null)}catch(e){world=new World()}saveReady=true;this.menuStatus='Мир готов'},fail:()=>{world=new World();saveReady=true;this.menuStatus='Мир готов'}})
-  storage.get({key:'watchcraft-render-safe-v1',success:(v)=>{if(v==='1'){skipBitmap=true;mode='safe';this.bitmap=false}}});
+  storage.get({key:'watchcraft-render-v2',success:(v)=>{if(v==='tile'||v==='bitmap'||v==='safe'){preferred=v;this.renderName=v==='tile'?'TTF':v==='bitmap'?'PNG':'SAFE'}}});
   storage.get({key:'watchcraft-quality',success:(v)=>{if(v==='0'){this.quality=0;this.qualityName='LOW';detail=32;this.renderSize=32}}})
  },
  onShow(){visible=true;if(this.screen==='game')this.start()},
@@ -58,16 +60,17 @@ export default {
  play(){if(!saveReady)return;if(!world)world=new World();this.resume()},
  newConfirm(){this.screen='confirm'},
  newWorld(){if(!saveReady)return;world=new World(Math.floor(Date.now()%1000000));this.save();this.resume()},
+ renderToggle(){const modes=['tile','bitmap','safe'];preferred=modes[(modes.indexOf(preferred)+1)%3];this.renderName=preferred==='tile'?'TTF':preferred==='bitmap'?'PNG':'SAFE';storage.set({key:'watchcraft-render-v2',value:preferred})},
  qualityToggle(){this.quality=this.quality?0:1;detail=mode==='safe'?(this.quality?16:12):(this.quality?48:32);this.renderSize=detail;this.qualityName=this.quality?'MID':'LOW';slow=0;fast=0;storage.set({key:'watchcraft-quality',value:String(this.quality)});dirty=true},
  resume(){if(!world)return;this.screen='game';this.notice='';this.updateHud();dirty=true;this.start()},
  start(){
   if(timer||!visible||!world)return;
-  mode=skipBitmap?'safe':'bitmap';this.bitmap=mode==='bitmap';this.frameUri='';pending=0;
-  detail=mode==='bitmap'?(this.quality?48:32):(this.quality?16:12);
+  mode=preferred;this.bitmap=mode==='bitmap';this.tileMode=mode==='tile';this.frameUri='';this.layers=[];pending=0;avgGap=33;renderCost=0;
+  detail=mode==='safe'?(this.quality?16:12):(this.quality?56:32);
   last=Date.now();deadline=last;lastPaint=0;lastHud=0;epoch=last;frames=0;slow=0;fast=0;activeUntil=last+1000;this.fps=0;this.fpsLabel='FPS —';dirty=true;
   const step=()=>{
    if(!visible||!world||this.screen!=='game'){timer=null;return}
-   try{this.frame()}catch(e){if(mode==='bitmap'){this.imageFailed()}else{this.stop();this.screen='pause';this.menuStatus='Рендер остановлен';return}}
+   try{this.frame()}catch(e){if(mode!=='safe'){this.imageFailed()}else{this.stop();this.screen='pause';this.menuStatus='Рендер остановлен';return}}
    if(visible&&this.screen==='game'){deadline+=1000/30;const end=Date.now();if(deadline<end)deadline=end;timer=setTimeout(step,Math.max(4,Math.round(deadline-end)))}else timer=null
   };
   timer=setTimeout(step,1)
@@ -78,19 +81,19 @@ export default {
   let elapsed=Date.now()-pending;pending=0;frames++;this.adapt(elapsed,false);
  },
  imageFailed(){
-  if(mode!=='bitmap')return;
-  mode='safe';skipBitmap=true;pending=0;this.bitmap=false;this.frameUri='';detail=this.quality?16:12;dirty=true;slow=0;fast=0;
-  storage.set({key:'watchcraft-render-safe-v1',value:'1'})
+  if(mode==='safe')return;
+  mode='safe';pending=0;this.bitmap=false;this.tileMode=false;this.frameUri='';this.layers=[];detail=this.quality?16:12;dirty=true;slow=0;fast=0;
+  this.notice='SAFE: ошибка рендера'
  },
  adapt(ms,over){
-  let levels=mode==='bitmap'?LEVELS:SAFE,cap=mode==='bitmap'?(this.quality?56:32):(this.quality?24:12);
-  if(over||ms>32){slow++;fast=0}else if(ms<17){fast++;slow=Math.max(0,slow-1)}else{fast=0;slow=Math.max(0,slow-1)}
+  let levels=mode==='safe'?SAFE:LEVELS,cap=mode==='safe'?(this.quality?24:12):(this.quality?(mode==='tile'?64:56):32);
+  if(over||ms>36){slow++;fast=0}else if(ms<17){fast++;slow=Math.max(0,slow-1)}else{fast=0;slow=Math.max(0,slow-1)}
   let i=levels.indexOf(detail);
   if(over||slow>=3){if(i>0){detail=levels[i-1];dirty=true}slow=0;fast=0}
   else if(fast>=90){if(i>=0&&i<levels.length-1&&detail<cap){detail=levels[i+1];dirty=true}fast=0}
  },
  frame(){
-  let now=Date.now(),gap=Math.min(180,now-last);last=now;
+  let now=Date.now(),rawGap=now-last,gap=Math.min(180,rawGap);last=now;avgGap=avgGap*.85+rawGap*.15;
   let y=world.y;const steps=Math.max(1,Math.ceil(gap/40)),dt=gap/1000/steps;
   for(let i=0;i<steps;i++){if(moveF||moveS)world.move(moveF,moveS,dt);world.tick(dt)}
   if(moveF||moveS||touch!==null||Math.abs(world.y-y)>.004)dirty=true;
@@ -99,7 +102,13 @@ export default {
   const active=now<activeUntil;
   if(!pending&&(dirty||now-lastPaint>1000)){
    const begin=Date.now();
-   if(mode==='bitmap'){
+   if(mode==='tile'){
+    const data=tiles(raster(world,detail,true),world.time);
+    if(this.layers.length!==data.layers.length)this.layers=data.layers;
+    else for(let i=0;i<data.layers.length;i++){const src=data.layers[i],dst=this.layers[i];for(let k of ['s','x','y','w','h','f','c'])if(dst[k]!==src[k])dst[k]=src[k]}
+    if(this.skyColor!==data.sky)this.skyColor=data.sky;
+    renderCost=Date.now()-begin;frames++;dirty=false;lastPaint=now;this.adapt(Math.max(renderCost,active?avgGap:0),false);
+   }else if(mode==='bitmap'){
     const uri=imageUri(raster(world,detail,true));
     if(uri!==this.frameUri){pending=Date.now();this.frameUri=uri;this.adapt(pending-begin,false)}
     dirty=false;lastPaint=now;
@@ -113,10 +122,10 @@ export default {
      frames++;lastPaint=now;dirty=false;this.adapt(Math.max(Date.now()-begin,active?gap:0),false);
     }
    }
-   this.renderSize=detail;this.qualityName=(mode==='bitmap'?'PNG':'SAFE')+' '+detail;
+   this.renderSize=detail;this.qualityName=(mode==='tile'?'TTF':mode==='bitmap'?'PNG':'SAFE')+' '+detail;
   }
   if(now-lastHud>=150){lastHud=now;this.updateHud()}
-  if(now-epoch>=1000){this.fps=Math.round(frames*1000/(now-epoch));this.fpsLabel=active?'FPS '+this.fps:'Пауза кадров';frames=0;epoch=now}
+  if(now-epoch>=1000){this.fps=Math.round(frames*1000/(now-epoch));this.fpsLabel=active?'FPS '+this.fps:'FPS —';frames=0;epoch=now}
   if(now-lastSave>20000){lastSave=now;this.save()}
  },
  updateHud(){this.hp=world.hp;this.food=world.food;this.day=Math.cos(world.time/240*2*Math.PI)>-.25?'DAY':'NIGHT';this.selectedName=NAMES[world.selected]+' ×'+world.inv[world.selected];let h=world.target();this.targetName=h?NAMES[h.b]:''},
@@ -130,7 +139,7 @@ export default {
  pause(){this.stop();this.screen='pause';this.save()},
  save(){if(!world||!saveReady)return;storage.set({key:'watchcraft-save-v1',value:JSON.stringify(world.save()),fail:()=>{this.menuStatus='Ошибка сохранения'}})},
  saveMenu(){if(!world)return;storage.set({key:'watchcraft-save-v1',value:JSON.stringify(world.save()),success:()=>{this.menuStatus='Мир сохранён'},fail:()=>{this.menuStatus='Ошибка сохранения'}})},
- exitMenu(){this.stop();this.save();this.pixels=[];this.frameUri='';this.screen='menu'}
+ exitMenu(){this.stop();this.save();this.pixels=[];this.layers=[];this.frameUri='';this.screen='menu'}
 }
 </script>
 <style>
@@ -180,4 +189,8 @@ text { font-family: ru; color: #f0f3ea; text-align: center; }
 .jump2 { left:330px; top:312px; } .bag { left:181px; top:374px; width:104px; font-size:19px; } .pause2 { left:347px; top:86px; }
 .notice { position:absolute; left:123px; top:425px; width:220px; background-color:#26382d; border-radius:8px; }
 .framebuffer,.fallback { position:absolute; left:0px; top:0px; width:466px; height:466px; object-fit:cover; }
+@font-face { font-family: tiles; src: url('/common/tiles.ttf'); }
+.tileview { position:absolute; left:0px; top:0px; width:466px; height:466px; }
+.tilelayer { position:absolute; font-family:tiles; font-weight:normal; text-align:left; lines:-1; text-overflow:clip; }
+.menu .wide { height:43px; margin:3px; }
 </style>
