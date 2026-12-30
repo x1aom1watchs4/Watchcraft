@@ -20,7 +20,7 @@ for i,name in enumerate(names):
                 pen.closePath()
     glyphs[name]=pen.glyph()
 fb.setupGlyf(glyphs)
-fb.setupHorizontalMetrics({n:(512,0 if not glyphs[n].numberOfContours else glyphs[n].xMin) for n in names})
+fb.setupHorizontalMetrics({n:(512,0 if i<=1 or (i-1)&0x55 else 256) for i,n in enumerate(names)})
 fb.setupHorizontalHeader(ascent=1024,descent=0,lineGap=0)
 fb.setupNameTable({'familyName':'Watchcraft Tiles','styleName':'Regular','uniqueFontIdentifier':'WatchcraftTiles1','fullName':'Watchcraft Tiles','psName':'WatchcraftTiles'})
 fb.setupOS2(sTypoAscender=1024,sTypoDescender=0,sTypoLineGap=0,usWinAscent=1024,usWinDescent=0,fsSelection=128)
