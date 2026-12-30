@@ -31,11 +31,11 @@ class World {
  jump(){if(this.ground){this.vy=5.1;this.ground=false}}
  direction(){let p=this.pitch,a=this.yaw,c=Math.cos(p);return [Math.sin(a)*c,Math.sin(p),Math.cos(a)*c]}
  // DDA: nearest occupied voxel intersected by a ray in XYZ space.
- ray(ox,oy,oz,dx,dy,dz,max){
+ ray(ox,oy,oz,dx,dy,dz,max,out){
   let x=Math.floor(ox),y=Math.floor(oy),z=Math.floor(oz),sx=dx<0?-1:1,sy=dy<0?-1:1,sz=dz<0?-1:1;
   let ax=dx===0?Infinity:Math.abs(1/dx),ay=dy===0?Infinity:Math.abs(1/dy),az=dz===0?Infinity:Math.abs(1/dz);
   let tx=dx===0?Infinity:(sx>0?x+1-ox:ox-x)*ax,ty=dy===0?Infinity:(sy>0?y+1-oy:oy-y)*ay,tz=dz===0?Infinity:(sz>0?z+1-oz:oz-z)*az,dist=0,face=1,nx=0,ny=0,nz=0;
-  for(let i=0;i<80&&dist<=max;i++){let b=this.get(x,y,z);if(b)return {b,x,y,z,nx,ny,nz,face,dist};nx=0;ny=0;nz=0;
+  for(let i=0;i<80&&dist<=max;i++){let b=this.get(x,y,z);if(b){if(!out)return {b,x,y,z,nx,ny,nz,face,dist};out.b=b;out.x=x;out.y=y;out.z=z;out.nx=nx;out.ny=ny;out.nz=nz;out.face=face;out.dist=dist;return out}nx=0;ny=0;nz=0;
    if(tx<=ty&&tx<=tz){dist=tx;tx+=ax;x+=sx;nx=-sx;face=0}
    else if(ty<=tz){dist=ty;ty+=ay;y+=sy;ny=-sy;face=sy<0?1:3}
    else{dist=tz;tz+=az;z+=sz;nz=-sz;face=2}
@@ -49,20 +49,48 @@ class World {
  save(){return {v:1,seed:this.seed,edits:this.edits,inv:this.inv,x:this.x,y:this.y,z:this.z,yaw:this.yaw,pitch:this.pitch,hp:this.hp,food:this.food,time:this.time,selected:this.selected}}
  static load(s){if(!s||s.v!==1)return new World();let w=new World(s.seed);Object.keys(s.edits||{}).slice(0,1600).forEach(k=>{let i=Number(k),b=s.edits[k];if(Number.isInteger(i)&&i>=0&&i<w.cells.length&&Number.isInteger(b)&&b>=0&&b<=8){w.cells[i]=b;w.edits[k]=b}});if(Array.isArray(s.inv))w.inv=w.inv.map((v,i)=>clamp(Math.floor(Number(s.inv[i])||0),0,9999));['x','y','z','yaw','pitch','hp','food','time','selected'].forEach(k=>{if(typeof s[k]==='number'&&isFinite(s[k]))w[k]=s[k]});w.x=clamp(w.x,.4,W-.4);w.z=clamp(w.z,.4,D-.4);w.y=clamp(w.y,1,H+2);w.pitch=clamp(w.pitch,-1.2,1.2);w.selected=clamp(Math.floor(w.selected),1,8);return w}
  // Perspective with occlusion, shaded cube faces and distance fog.
- render(q){let cols=q?52:32,rows=cols,cell=466/cols,max=q?14:10;
-  let a=this.yaw,p=this.pitch,sa=Math.sin(a),ca=Math.cos(a),sp=Math.sin(p),cp=Math.cos(p),light=.58+.42*(.5+.5*Math.cos(this.time/240*2*Math.PI)),palette={},runs=[];
-  for(let y=0;y<rows;y++){let sy=(1-2*(y+.5)/rows)*.62,prev='',start=0;
-   for(let x=0;x<cols;x++){let sx=(2*(x+.5)/cols-1)*.62,dx=sa*cp+ca*sx-sa*sp*sy,dy=sp+cp*sy,dz=ca*cp-sa*sx-ca*sp*sy;
-    let h=this.ray(this.x,this.y+1.48,this.z,dx,dy,dz,max),c;
-    if(h){let base=h.b===1&&h.face!==1?0x856d42:COLORS[h.b],shade=[.75,1,.86,.54][h.face],fog=h.dist>max*.75?.78:h.dist>max*.48?.9:1,tex=q&&((h.x+h.y+h.z)&1)?.88:1,key=base+'_'+h.face+'_'+fog+'_'+tex;c=palette[key]||(palette[key]=rgb(base,shade*fog*tex*light))}
-    else c=rgb(y<rows/2?0x78b5e3:0x9ac4df,light);
-    if(x===0){prev=c;start=0}else if(c!==prev){runs.push({x:start*cell,y:y*cell,w:(x-start)*cell,h:cell,c:prev});start=x;prev=c}
-   }runs.push({x:start*cell,y:y*cell,w:(cols-start)*cell,h:cell,c:prev})
+ render(q,adaptiveSize){
+  // Integer grid during rasterization, native rectangles only after merging.
+  const allowed=[16,24,32,40,44,52,60];
+  const cols=allowed.indexOf(adaptiveSize)>=0?adaptiveSize:(q?52:32);
+  const max=cols>=44?14:cols>=32?11:8,cell=466/cols;
+  const a=this.yaw,p=this.pitch,sa=Math.sin(a),ca=Math.cos(a),sp=Math.sin(p),cp=Math.cos(p);
+  const light=.58+.42*(.5+.5*Math.cos(this.time/240*2*Math.PI));
+  const shades=[.74,1,.85,.55],fogs=[1,.9,.78],textures=[1,.88];
+  // Numeric palette indices, calculated once per frame instead of per ray.
+  const palette=[];
+  for(let b=1;b<=8;b++)for(let f=0;f<4;f++)for(let d=0;d<3;d++)for(let v=0;v<2;v++){
+   const base=b===1&&f!==1?0x856d42:COLORS[b];
+   palette[((b*4+f)*3+d)*2+v]=rgb(base,shades[f]*fogs[d]*textures[v]*light);
+  }
+  palette[0]=rgb(0x78b5e3,light);palette[1]=rgb(0x9ac4df,light);
+  const hit={},merged=[],active={};
+  const rayX=new Float32Array(cols),rayZ=new Float32Array(cols);
+  for(let x=0;x<cols;x++){let sx=(2*(x+.5)/cols-1)*.62;rayX[x]=sa*cp+ca*sx;rayZ[x]=ca*cp-sa*sx}
+  const ox=this.x,oy=this.y+1.48,oz=this.z;
+  for(let y=0;y<cols;y++){
+   const sy=(1-2*(y+.5)/cols)*.62,dx0=-sa*sp*sy,dz0=-ca*sp*sy,dy=sp+cp*sy;
+   let prev=-1,left=0;
+   for(let x=0;x<=cols;x++){
+    let color=-1;
+    if(x<cols){
+     const h=this.ray(ox,oy,oz,rayX[x]+dx0,dy,rayZ[x]+dz0,max,hit);
+     if(h){
+      const fog=h.dist>max*.75?2:h.dist>max*.48?1:0;
+      const tex=cols>=40?((h.x+h.y+h.z)&1):0;
+      color=((h.b*4+h.face)*3+fog)*2+tex;
+     }else color=y<cols/2?0:1;
+    }
+    if(x===0){prev=color;continue}
+    if(color===prev)continue;
+    const width=x-left,key=(left*64+width)*256+prev,old=active[key];
+    if(old&&old.y+old.h===y)old.h++;
+    else{const r={x:left,y:y,w:width,h:1,k:prev};merged.push(r);active[key]=r}
+    left=x;prev=color;
    }
-  // Merge identical horizontal runs vertically to reduce native view count.
-  const merged=[],active={};
-  for(let i=0;i<runs.length;i++){let r=runs[i],key=r.x+'|'+r.w+'|'+r.c,old=active[key];if(old&&Math.abs(old.y+old.h-r.y)<.001){old.h+=r.h}else{active[key]=r;merged.push(r)}}
-  return merged
+  }
+  return merged.map(r=>({x:r.x*cell,y:r.y*cell,w:r.w*cell,h:r.h*cell,c:palette[r.k]}))
  }
+
 }
 export {World,NAMES,W,H,D};
