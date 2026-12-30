@@ -25,14 +25,23 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p watch/sign/release
+          umask 077
           if [ -n "$PRIVATE_PEM" ] && [ -n "$CERTIFICATE_PEM" ]; then
             printf '%s\n' "$PRIVATE_PEM" > watch/sign/private.pem
             printf '%s\n' "$CERTIFICATE_PEM" > watch/sign/certificate.pem
+          elif [ -n "$PRIVATE_PEM" ] || [ -n "$CERTIFICATE_PEM" ]; then
+            echo "::error::Both signing secrets must be configured"
+            exit 1
           else
             echo "::warning::Using an ephemeral signing key. Configure PRIVATE_PEM and CERTIFICATE_PEM for stable updates."
             openssl req -newkey rsa:2048 -nodes -keyout watch/sign/private.pem -x509 -days 3650 -out watch/sign/certificate.pem -subj '/CN=Watchcraft Test'
           fi
+          openssl pkey -in watch/sign/private.pem -pubout > /tmp/watchcraft-key.pub
+          openssl x509 -in watch/sign/certificate.pem -pubkey -noout > /tmp/watchcraft-cert.pub
+          cmp /tmp/watchcraft-key.pub /tmp/watchcraft-cert.pub
+          openssl x509 -in watch/sign/certificate.pem -checkend 0 -noout
           cp watch/sign/*.pem watch/sign/release/
+          openssl x509 -in watch/sign/certificate.pem -noout -fingerprint -sha256
           cd watch
           npm install
           npm run release
