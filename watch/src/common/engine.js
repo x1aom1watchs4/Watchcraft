@@ -49,10 +49,10 @@ class World {
  save(){return {v:1,seed:this.seed,edits:this.edits,inv:this.inv,x:this.x,y:this.y,z:this.z,yaw:this.yaw,pitch:this.pitch,hp:this.hp,food:this.food,time:this.time,selected:this.selected}}
  static load(s){if(!s||s.v!==1)return new World();let w=new World(s.seed);Object.keys(s.edits||{}).slice(0,1600).forEach(k=>{let i=Number(k),b=s.edits[k];if(Number.isInteger(i)&&i>=0&&i<w.cells.length&&Number.isInteger(b)&&b>=0&&b<=8){w.cells[i]=b;w.edits[k]=b}});if(Array.isArray(s.inv))w.inv=w.inv.map((v,i)=>clamp(Math.floor(Number(s.inv[i])||0),0,9999));['x','y','z','yaw','pitch','hp','food','time','selected'].forEach(k=>{if(typeof s[k]==='number'&&isFinite(s[k]))w[k]=s[k]});w.x=clamp(w.x,.4,W-.4);w.z=clamp(w.z,.4,D-.4);w.y=clamp(w.y,1,H+2);w.pitch=clamp(w.pitch,-1.2,1.2);w.selected=clamp(Math.floor(w.selected),1,8);return w}
  // Perspective with occlusion, shaded cube faces and distance fog.
- render(q){let cols=q?36:24,rows=q?27:18,cell=q?10:15,max=q?13:9;
+ render(q){let cols=q?42:24,rows=q?28:16,cell=q?8:14,max=q?13:9;
   let a=this.yaw,p=this.pitch,sa=Math.sin(a),ca=Math.cos(a),sp=Math.sin(p),cp=Math.cos(p),light=.58+.42*(.5+.5*Math.cos(this.time/240*2*Math.PI)),palette={},runs=[];
   for(let y=0;y<rows;y++){let sy=(1-2*(y+.5)/rows)*.62,prev='',start=0;
-   for(let x=0;x<cols;x++){let sx=(2*(x+.5)/cols-1)*.83,dx=sa*cp+ca*sx-sa*sp*sy,dy=sp+cp*sy,dz=ca*cp-sa*sx-ca*sp*sy;
+   for(let x=0;x<cols;x++){let sx=(2*(x+.5)/cols-1)*.93,dx=sa*cp+ca*sx-sa*sp*sy,dy=sp+cp*sy,dz=ca*cp-sa*sx-ca*sp*sy;
     let h=this.ray(this.x,this.y+1.48,this.z,dx,dy,dz,max),c;
     if(h){let base=h.b===1&&h.face!==1?0x856d42:COLORS[h.b],shade=[.75,1,.86,.54][h.face],fog=h.dist>max*.75?.78:h.dist>max*.48?.9:1,tex=q&&((h.x+h.y+h.z)&1)?.94:1,key=base+'_'+h.face+'_'+fog+'_'+tex;c=palette[key]||(palette[key]=rgb(base,shade*fog*tex*light))}
     else c=rgb(y<rows/2?0x78b5e3:0x9ac4df,light);

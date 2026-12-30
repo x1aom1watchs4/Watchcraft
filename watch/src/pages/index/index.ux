@@ -82,18 +82,18 @@ text { font-family: ru; color: #f0f3ea; text-align: center; }
 .green { background-color:#507f37; }
 .tiny { width:300px; font-size:15px; color:#aab8a4; lines:2; margin-top:7px; }
 .game { width:466px; height:466px; flex-direction:column; align-items:center; background-color:#101712; }
-.fps { height:26px; font-size:18px; color:#c2f78f; margin-top:13px; }
+.fps { height:26px; font-size:18px; color:#c2f78f; margin-top:28px; }
 .stats { height:24px; font-size:16px; }
-.view { position:relative; width:360px; height:270px; background-color:#78b5e3; overflow:hidden; border-radius:5px; }
+.view { position:relative; width:336px; height:224px; background-color:#78b5e3; overflow:hidden; border-radius:5px; }
 .pixel { position:absolute; }
-.crossh { position:absolute; left:171px; top:134px; width:18px; height:2px; background-color:#ffffff; }
-.crossv { position:absolute; left:179px; top:126px; width:2px; height:18px; background-color:#ffffff; }
-.target { position:absolute; top:5px; left:100px; width:160px; height:24px; font-size:16px; color:#ffffff; }
+.crossh { position:absolute; left:159px; top:111px; width:18px; height:2px; background-color:#ffffff; }
+.crossv { position:absolute; left:167px; top:103px; width:2px; height:18px; background-color:#ffffff; }
+.target { position:absolute; top:5px; left:88px; width:160px; height:24px; font-size:16px; color:#ffffff; }
 .notice { width:310px; height:24px; font-size:15px; color:#c7e9a6; }
 .movebar { height:44px; flex-direction:row; align-items:center; justify-content:center; }
 .ctl { width:50px; height:41px; margin:0 3px; border-radius:8px; background-color:#354637; font-size:25px; }
 .actions { height:42px; flex-direction:row; align-items:center; justify-content:center; }
-.act { height:37px; width:78px; margin:0 2px; border-radius:8px; background-color:#354637; font-size:17px; }
+.act { height:37px; width:72px; margin:0 2px; border-radius:8px; background-color:#354637; font-size:17px; }
 .mine { background-color:#76543b; }
 .place { background-color:#507f37; }
 .invlist { width:300px; height:220px; background-color:#202e24; border-radius:10px; }

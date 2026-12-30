@@ -10,5 +10,8 @@ a.set(5,10,5,4);let hit=a.ray(5.5,10.5,2.5,0,0,1,8);assert.equal(hit.b,4);assert
 a.inv[4]=1;a.craft(6);assert.equal(a.inv[6],4);assert.equal(a.inv[4],0);
 a.craft(10);assert.equal(a.inv[10],1);assert.equal(a.inv[6],1);
 let copy=World.load(JSON.parse(JSON.stringify(a.save())));assert.deepEqual(copy.cells,a.cells);assert.deepEqual(copy.inv,a.inv);
-for(const q of [0,1]){let runs=a.render(q);assert.equal(runs.reduce((n,r)=>n+r.w*r.h,0),360*270);assert(runs.every(r=>/^#[0-9a-f]{6}$/.test(r.c)));assert(runs.length>0)}
+for(const q of [0,1]){let runs=a.render(q);assert.equal(runs.reduce((n,r)=>n+r.w*r.h,0),336*224);assert(runs.every(r=>/^#[0-9a-f]{6}$/.test(r.c)));assert(runs.length>0)}
+const m=new World(1234);m.x=16.5;m.z=16.5;m.y=8;m.yaw=0;m.pitch=0;
+assert(m.set(16,9,19,4));assert.equal(m.target().b,4);assert(m.mine().startsWith('Добыто'));assert.equal(m.get(16,9,19),0);
+m.set(16,9,20,4);m.selected=2;const before=m.inv[2];assert(m.place().startsWith('Поставлено'));assert.equal(m.get(16,9,19),2);assert.equal(m.inv[2],before-1);
 console.log('PASS: terrain, ray hits, collision, recipes, save roundtrip and render resolutions');
